@@ -33,7 +33,7 @@ import {
   suggestEmployee,
   summarise,
 } from "@/src/roster/extract";
-import { createImageGridSource } from "@/src/roster/imageSource";
+import { readImageRoster } from "@/src/roster/imageRoster";
 import {
   applyImport,
   CalendarShift,
@@ -51,7 +51,6 @@ import {
   toReviewItems,
 } from "@/src/roster/session";
 import { createSheetGridSource } from "@/src/roster/sheetSource";
-import { buildTable } from "@/src/roster/table";
 import { onIncomingFile, takeIncomingFile } from "@/src/sync/incomingFile";
 import {
   isMicrosoftConfigured,
@@ -152,11 +151,14 @@ export default function ImportScheduleScreen() {
     kind: Loaded["kind"],
     image?: Loaded["image"],
     fromLink = false,
+    done?: { analysis: RosterAnalysis | null; error?: string },
   ) => {
-    const { analysis, error: problem } = await analyseRoster(source, {
-      fallback: fallbackMonth(),
-      progress: report,
-    });
+    const { analysis, error: problem } =
+      done ??
+      (await analyseRoster(source, {
+        fallback: fallbackMonth(),
+        progress: report,
+      }));
     if (!analysis) {
       setError(problem ?? "The roster could not be read.");
       return;
@@ -191,15 +193,21 @@ export default function ImportScheduleScreen() {
       return;
     }
     const image = await loadRosterImage(uri, size);
-    const table = buildTable(image);
-    if (!table) {
+    const read = await readImageRoster(image, engine, { fallback: fallbackMonth(), progress: report });
+    if (!read) {
       setError(
         "No table grid was found. Use a straight, uncropped screenshot of the roster with its row and column lines visible.",
       );
       return;
     }
-    const source = createImageGridSource(image, table, engine);
-    await startAnalysis(source, name, "roster-image", { uri, width: image.width, height: image.height }, fromLink);
+    await startAnalysis(
+      read.source,
+      name,
+      "roster-image",
+      { uri, width: image.width, height: image.height },
+      fromLink,
+      { analysis: read.analysis, error: read.error },
+    );
   };
 
   const openWorkbook = async (data: ArrayBuffer, name: string, fromLink = false) => {

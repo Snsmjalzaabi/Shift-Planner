@@ -7,7 +7,7 @@ import { File, Paths } from "expo-file-system";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { Platform } from "react-native";
 
-import { base64ToBytes, decodePng, encodeGreyPng, RgbaImage } from "./image";
+import { base64ToBytes, decodePng, encodeGreyPng, padImage, RgbaImage } from "./image";
 import { OcrEngine } from "./imageSource";
 
 /**
@@ -34,7 +34,8 @@ export async function loadRosterImage(
   // the pixels, so a rotated photo is analysed the right way up.
   const result = await manipulateAsync(uri, actions, { format: SaveFormat.PNG, base64: true });
   if (!result.base64) throw new Error("The image could not be read.");
-  return decodePng(base64ToBytes(result.base64));
+  // A white margin lets the reader see table borders on the image edge.
+  return padImage(decodePng(base64ToBytes(result.base64)));
 }
 
 /** ML Kit (Android) / Apple Vision (iOS) reading one rendered cell at a time. */

@@ -14,11 +14,10 @@ import readExcelFile from "read-excel-file/universal";
 import { api, AuthUser } from "@/src/lib/api";
 import { createDeviceOcrEngine, loadRosterImage } from "@/src/roster/device";
 import { GridSource } from "@/src/roster/extract";
-import { createImageGridSource } from "@/src/roster/imageSource";
+import { readImageRoster } from "@/src/roster/imageRoster";
 import { SyncResult, syncSchedule } from "@/src/roster/scheduleSync";
 import { downloadRosterFile, listRosterFiles, parseScheduleLink, RosterFile } from "@/src/roster/sharepoint";
 import { createSheetGridSource } from "@/src/roster/sheetSource";
-import { buildTable } from "@/src/roster/table";
 import { loadCachedUser, loadToken } from "@/src/utils/authStorage";
 import { storage } from "@/src/utils/storage";
 
@@ -99,8 +98,11 @@ async function readRoster(file: RosterFile, allowOcr: boolean): Promise<GridSour
     const engine = await createDeviceOcrEngine();
     if (!engine) return null;
     const image = await loadRosterImage(temp.uri);
-    const table = buildTable(image);
-    return table ? [createImageGridSource(image, table, engine)] : null;
+    const now = new Date();
+    const read = await readImageRoster(image, engine, {
+      fallback: { year: now.getFullYear(), month: now.getMonth() + 1 },
+    });
+    return read ? [read.source] : null;
   } finally {
     try {
       temp.delete();

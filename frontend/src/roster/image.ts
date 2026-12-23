@@ -283,3 +283,20 @@ export function rectWidth(rect: Rect): number {
 export function rectHeight(rect: Rect): number {
   return rect.bottom - rect.top;
 }
+
+/**
+ * Add a white margin around the image. A cropped screenshot often has the
+ * table's outer border on the very first or last pixel row, where the rule
+ * detector (which compares each pixel with its neighbours a few pixels away)
+ * cannot see it; with a margin the border becomes an ordinary line.
+ */
+export function padImage(image: RgbaImage, pad = 6): RgbaImage {
+  const width = image.width + pad * 2;
+  const height = image.height + pad * 2;
+  const data = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 0; y < image.height; y += 1) {
+    const src = y * image.width * 4;
+    data.set(image.data.subarray(src, src + image.width * 4), ((y + pad) * width + pad) * 4);
+  }
+  return { width, height, data };
+}

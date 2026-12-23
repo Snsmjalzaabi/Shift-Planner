@@ -282,7 +282,20 @@ export function medianGap(lines: number[]): number {
  * cell size. Ruling lines cross whole cells; letter strokes ("N", "D", "1")
  * only cover part of one, so text can no longer be mistaken for a column edge.
  */
-export function detectGridLines(image: RgbaImage, masks = lineMasks(image)): GridLines {
+export type GridOptions = {
+  /**
+   * Also drop rules that look like centred cell text (see dropMidCellRules).
+   * Off by default: used as a second attempt when the normal grid gives no
+   * dates, as in tight phone screenshots.
+   */
+  dropMidCellText?: boolean;
+};
+
+export function detectGridLines(
+  image: RgbaImage,
+  masks = lineMasks(image),
+  options: GridOptions = {},
+): GridLines {
   const { width, height } = image;
   const baseRun = Math.max(10, Math.round(Math.min(width, height) / 120));
   const minGap = Math.max(7, Math.round(Math.min(width, height) / 200));
@@ -310,8 +323,70 @@ export function detectGridLines(image: RgbaImage, masks = lineMasks(image)): Gri
   ys = fillRegularGaps(ys, rowScores);
   xs = fillRegularGaps(xs, colScores);
   ({ xs, ys } = keepRulesThatCrossRules(masks, width, height, xs, ys));
+  if (options.dropMidCellText) {
+    const cleaned = dropMidCellRules(masks, width, height, xs, ys);
+    if (cleaned.xs.length !== xs.length || cleaned.ys.length !== ys.length)
+      ({ xs, ys } = keepRulesThatCrossRules(masks, width, height, cleaned.xs, cleaned.ys));
+  }
   ({ xs, ys } = addOpenEdges(masks, width, height, xs, ys));
   return { ys, xs };
+}
+
+/** Fraction of the span [from, to) where the rule's mask is on (within +-1 px). */
+function ruleCoverage(
+  masks: LineMasks,
+  width: number,
+  height: number,
+  orientation: "vertical" | "horizontal",
+  at: number,
+  from: number,
+  to: number,
+): number {
+  const mask = orientation === "vertical" ? masks.vertical : masks.horizontal;
+  if (to <= from) return 0;
+  let on = 0;
+  for (let p = from; p < to; p += 1) if (maskNear(mask, width, height, orientation, at, p)) on += 1;
+  return on / (to - from);
+}
+
+/**
+ * In small screenshots, centred cell text (a sideways date in the header and
+ * "D", "N", "1" below it, all on the column's centre line) can form a stripe
+ * through every row that passes the other rule tests. A real border runs the
+ * whole height of the table; that stripe has gaps between the letters. Drop a
+ * rule that covers clearly less of the table than its neighbours and sits in
+ * the middle of an ordinary cell, between two full rules one pitch apart.
+ */
+export function dropMidCellRules(
+  masks: LineMasks,
+  width: number,
+  height: number,
+  xs: number[],
+  ys: number[],
+): GridLines {
+  const clean = (lines: number[], perpendicular: number[], orientation: "vertical" | "horizontal") => {
+    if (lines.length < 4 || perpendicular.length < 2) return lines;
+    const from = perpendicular[0];
+    const to = perpendicular[perpendicular.length - 1];
+    const cover = lines.map((at) => ruleCoverage(masks, width, height, orientation, at, from, to));
+    const best = Math.max(...cover);
+    if (best <= 0) return lines;
+    const full = lines.filter((_, i) => cover[i] >= best * 0.9);
+    const pitch = medianGap(full);
+    if (full.length < 3 || pitch <= 0) return lines;
+    return lines.filter((at, i) => {
+      if (cover[i] >= best * 0.9) return true;
+      const prev = [...full].reverse().find((s) => s < at);
+      const next = full.find((s) => s > at);
+      if (prev === undefined || next === undefined) return true;
+      const span = next - prev;
+      const midCell = Math.abs(span - pitch) <= pitch * 0.25 && Math.abs(at - (prev + next) / 2) <= span * 0.25;
+      return !midCell;
+    });
+  };
+  const cleanXs = clean(xs, ys, "vertical");
+  const cleanYs = clean(ys, cleanXs, "horizontal");
+  return { xs: cleanXs, ys: cleanYs };
 }
 
 /** Is the mask on at (along, across) within +-1 px across the line? */
@@ -735,11 +810,11 @@ function refineLine(image: RgbaImage, axis: "x" | "y", approx: number): number {
   return bestValue < total / Math.max(1, count) - 3 ? best : approx;
 }
 
-export function buildTable(image: RgbaImage): TableGrid | null {
+export function buildTable(image: RgbaImage, options: GridOptions = {}): TableGrid | null {
   const scale = Math.min(1, Math.sqrt(ANALYSIS_MAX_PIXELS / (image.width * image.height)));
   const small = scale < 1 ? downsample(image, scale) : image;
   const masks = lineMasks(small);
-  const smallLines = detectGridLines(small, masks);
+  const smallLines = detectGridLines(small, masks, options);
   if (smallLines.xs.length < 3 || smallLines.ys.length < 3) return null;
   const xs =
     scale < 1

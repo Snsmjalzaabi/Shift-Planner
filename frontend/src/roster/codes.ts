@@ -5,15 +5,53 @@
 // code that is stored and shown is always the code that was read; the calendar
 // colour bucket is a separate, display-only concern.
 
-/** Codes offered as one-tap choices in the review screen. */
-export const KNOWN_CODES = ["D", "N", "X", "XL", "AL"] as const;
+/**
+ * The shift codes the app works with, as written on the hospital rosters:
+ * day shifts (D, DE, DL, D8, D10, D12), night shifts (N, NE, NL), day off
+ * (X) and leave (AL, XL). They are the one-tap choices in the review screen
+ * and the only codes accepted without asking; anything else is kept as read
+ * but must be confirmed by the user.
+ */
+export const KNOWN_CODES = ["D", "N", "X", "AL", "XL", "DE", "DL", "NE", "NL", "D8", "D10", "D12"] as const;
+
+export const RECOGNISED_CODES: readonly string[] = KNOWN_CODES;
 
 /**
- * Codes accepted without asking: the one-tap codes plus the timed day shifts
- * used on HUC rosters (D8, D10, D12). Anything else is kept as read but must
- * be confirmed by the user.
+ * Characters a text reader commonly returns in place of the one written, for
+ * the letters and digits used in the codes above ("D8" read as "DS", "D10"
+ * as "DIO", "D12" as "D1Z").
  */
-export const RECOGNISED_CODES: readonly string[] = [...KNOWN_CODES, "D8", "D10", "D12"];
+const LOOK_ALIKES: Record<string, string[]> = {
+  S: ["8"],
+  B: ["8"],
+  O: ["0", "D"],
+  Q: ["0", "D"],
+  "0": ["D"],
+  I: ["1", "L"],
+  "1": ["L"],
+  "7": ["1"],
+  Z: ["2"],
+  F: ["E"],
+  H: ["N"],
+  K: ["X"],
+  Y: ["X"],
+};
+
+/**
+ * The one shift code a reading must have been, when it is not a code itself
+ * but becomes exactly one code by swapping look-alike characters. Null when
+ * no code or more than one code fits.
+ */
+export function matchShiftCode(reading: string, codes: readonly string[] = RECOGNISED_CODES): string | null {
+  const text = reading.toUpperCase();
+  if (codes.includes(text)) return text;
+  const fits = codes.filter(
+    (code) =>
+      code.length === text.length &&
+      [...text].every((ch, i) => ch === code[i] || (LOOK_ALIKES[ch] ?? []).includes(code[i])),
+  );
+  return fits.length === 1 ? fits[0] : null;
+}
 
 export type CodeReading = {
   /** Code as written (letters/digits only, upper-cased), or null if unreadable. */
@@ -46,12 +84,19 @@ export function readCode(raw: string, knownCodes: readonly string[] = RECOGNISED
   if (cleaned.length > MAX_CODE_LENGTH) {
     return { code: null, raw: text, issues: [`"${trimmed}" is not a roster code.`] };
   }
-  const code = cleaned.toUpperCase();
+  let code = cleaned.toUpperCase();
   if (cleaned !== compact) issues.push(`Read as "${trimmed}"; extra marks were ignored.`);
   // Rosters write codes in capitals; a lower-case reading ("x", "aL") is a
   // sign the recogniser was unsure, so it is never accepted unchecked.
   if (/[a-z]/.test(cleaned)) issues.push(`Read as "${trimmed}" (lower case); confirm the code.`);
-  if (!knownCodes.includes(code)) issues.push(`"${code}" is not a recognised code; confirm it.`);
+  if (!knownCodes.includes(code)) {
+    // Only the roster's own codes are used, so a reading that is one of them
+    // with look-alike characters ("DS" for "D8") is that code. The original
+    // reading stays in `raw` for the "Read as" line.
+    const matched = /[a-z]/.test(cleaned) ? null : matchShiftCode(code, knownCodes);
+    if (matched) code = matched;
+    else issues.push(`"${code}" is not a recognised code; confirm it.`);
+  }
   return { code, raw: text, issues };
 }
 
@@ -61,14 +106,17 @@ export function normaliseTypedCode(value: string): string | null {
   return cleaned && cleaned.length <= MAX_CODE_LENGTH ? cleaned : null;
 }
 
+const DAY_CODES = new Set(["D", "DE", "DL", "D8", "D10", "D12"]);
+const NIGHT_CODES = new Set(["N", "NE", "NL"]);
+
 /**
  * Calendar colour bucket for a code. This only picks the chip colour; the
- * label shown everywhere is the code itself. Only D and N carry a meaning the
- * calendar already models (day / night); every other code, including X, is
- * shown in the neutral colour with its own label rather than being renamed.
+ * label shown everywhere is the code itself. Day shifts (D, DE, DL, D8, D10,
+ * D12) are day, night shifts (N, NE, NL) are night; X, AL, XL and anything
+ * else are shown in the neutral colour with their own label.
  */
 export function codeToCalendarType(code: string): "day" | "night" | "off" {
-  if (code === "D") return "day";
-  if (code === "N") return "night";
+  if (DAY_CODES.has(code)) return "day";
+  if (NIGHT_CODES.has(code)) return "night";
   return "off";
 }

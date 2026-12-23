@@ -358,11 +358,16 @@ export async function analyseRoster(
 }
 
 function nameTokens(name: string): string[] {
-  return name
-    .toLowerCase()
-    .replace(/\(.*?\)/g, " ")
-    .split(/[^a-z\u0600-\u06ff]+/)
-    .filter((t) => t.length >= 2 && t !== "al");
+  return (
+    name
+      .toLowerCase()
+      .replace(/\(.*?[)}]|\{.*?[)}]/g, " ")
+      .split(/[^a-z\u0600-\u06ff]+/)
+      .filter((t) => t.length >= 2 && t !== "al" && t !== "el")
+      // Arabic family names are written "Al Zaabi", "Al-Zaabi" and "Alzaabi":
+      // drop a joined "al"/"el" prefix so all three match.
+      .map((t) => (t.length >= 6 && /^(al|el)/.test(t) ? t.slice(2) : t))
+  );
 }
 
 /** Edit distance, for matching OCR'd names that are off by a letter. */

@@ -1211,7 +1211,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   invalidInput: { borderColor: colors.danger },
-  choiceRow: { flexDirection: "row", gap: spacing.sm },
+  choiceRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   choice: {
     flex: 1,
     minHeight: 38,

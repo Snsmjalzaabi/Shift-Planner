@@ -1,6 +1,7 @@
 // GridSource backed by a roster image: table structure from pixels, text from
 // an OCR engine that only ever sees one cell at a time.
 
+import { matchShiftCode } from "./codes";
 import { parseHeaderText, parseMonthMention } from "./dates";
 import { GridCell, GridSource, ReadPurpose } from "./extract";
 import { GreyImage, RgbaImage } from "./image";
@@ -165,7 +166,7 @@ export function createImageGridSource(image: RgbaImage, table: TableGrid, ocr: O
         const second = (await readAt(cell, height)).replace(/[^0-9A-Za-z]/g, "");
         if (!second) continue;
         anyReading = true;
-        if (second === text) return true;
+        if (second === text || matchShiftCode(second) === text) return true;
         return false;
       }
       return anyReading ? false : null;
